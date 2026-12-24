@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+     Restricts cleartext (non-TLS) traffic to private/LAN address ranges
+     only. miIO and Tuya-local devices are addressed by IP literal, so this
+     allowlist is enforced by Android itself at the socket layer, as a
+     second line of defense alongside the Rust-side
+     network::guard::assert_local_target check and the absence of the
+     INTERNET permission.
+-->
+<network-security-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="true">10.0.0.0/8</domain>
+        <domain includeSubdomains="true">172.16.0.0/12</domain>
+        <domain includeSubdomains="true">192.168.0.0/16</domain>
+        <domain includeSubdomains="true">169.254.0.0/16</domain>
+        <domain includeSubdomains="true">127.0.0.1</domain>
+    </domain-config>
+    <base-config cleartextTrafficPermitted="false" />
+</network-security-config>

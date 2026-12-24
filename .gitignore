@@ -1,0 +1,15 @@
+# Rust
+target/
+
+# Android / Gradle
+android/.gradle/
+android/build/
+android/app/build/
+android/.kotlin/
+android/local.properties
+*.apk
+*.so
+
+# OS & env
+.DS_Store
+.env

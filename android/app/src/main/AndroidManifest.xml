@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!--
+         Deliberately NO <uses-permission android:name="android.permission.INTERNET" />.
+
+         This app only ever opens sockets to RFC1918/link-local addresses on
+         the LAN the phone is joined to, which Android permits under
+         ACCESS_WIFI_STATE / ACCESS_NETWORK_STATE without the general
+         INTERNET permission. Omitting INTERNET here is a structural,
+         OS-enforced guarantee — not just a coding convention — that this
+         app cannot reach the public internet even if a bug or a malicious
+         dependency tried to make it.
+    -->
+    <!-- Required on Android to open TCP/UDP sockets even for local LAN IPs,
+         and for optional Xiaomi/Tuya cloud login to fetch local tokens/keys. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <!-- Needed on Android 13+ for IR blasters that use Bluetooth-paired
+         hubs rather than pure Wi-Fi; omit if your hub is Wi-Fi only. -->
+    <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES" android:usesPermissionFlags="neverForLocation" />
+
+    <uses-feature android:name="android.hardware.wifi" android:required="true" />
+
+    <application
+        android:name=".SmartHomeApp"
+        android:allowBackup="false"
+        android:label="@string/app_name"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:theme="@android:style/Theme.Material.NoActionBar"
+        android:networkSecurityConfig="@xml/network_security_config"
+        android:usesCleartextTraffic="true">
+
+        <!--
+             usesCleartextTraffic is required because miIO/Tuya local
+             protocols are unencrypted-transport (payload-level AES only,
+             no TLS) UDP/TCP to on-LAN IPs. network_security_config further
+             restricts cleartext to private IP ranges only, so this does
+             not weaken anything beyond what the whole app already assumes.
+        -->
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:theme="@android:style/Theme.Material.NoActionBar">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

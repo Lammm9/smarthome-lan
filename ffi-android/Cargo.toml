@@ -1,0 +1,24 @@
+[package]
+name = "smarthome-ffi-android"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib", "staticlib", "lib"]
+name = "smarthome_ffi"
+
+[dependencies]
+smarthome-core = { path = "../core" }
+uniffi = { version = "0.28", features = ["cli"] }
+tokio = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+once_cell = "1"
+
+[build-dependencies]
+uniffi = { version = "0.28", features = ["build"] }
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "uniffi-bindgen.rs"
