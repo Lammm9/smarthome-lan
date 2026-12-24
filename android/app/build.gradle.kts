@@ -101,8 +101,15 @@ tasks.register<Exec>("cargoNdkBuild") {
     ))
 }
 
+// uniffi-bindgen reads a library built for this machine; cargo-ndk only
+// produces the Android ones.
+tasks.register<Exec>("cargoHostBuild") {
+    workingDir = rustProjectDir
+    commandLine("cargo", "build", "--release", "-p", "smarthome-ffi-android")
+}
+
 tasks.register<Exec>("uniffiGenerateKotlin") {
-    dependsOn("cargoNdkBuild")
+    dependsOn("cargoNdkBuild", "cargoHostBuild")
     workingDir = ffiCrateDir
     doFirst { generatedBindingsDir.mkdirs() }
     val hostLib = when {

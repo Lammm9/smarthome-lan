@@ -25,6 +25,15 @@ import uniffi.smarthome_ffi.FfiException
 import uniffi.smarthome_ffi.Protocol
 import uniffi.smarthome_ffi.SmartHomeClient
 
+/** Saved when the cloud gives no usable LAN IP; the core never dials it. */
+private const val UNKNOWN_IP = "0.0.0.0"
+
+private val IPV4 = Regex("""((25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(25[0-5]|2[0-4]\d|1?\d?\d)""")
+
+/** Returns [ip] only if it is a private IPv4 literal (clouds may report the public WAN IP). */
+private fun lanIpOrUnknown(ip: String): String =
+    if (IPV4.matches(ip) && java.net.InetAddress.getByName(ip).isSiteLocalAddress) ip else UNKNOWN_IP
+
 /** How often the dashboard re-polls every configured device over the LAN. */
 private const val REFRESH_INTERVAL_MS = 5000L
 
@@ -194,11 +203,16 @@ class DashboardViewModel(
                                 is CloudResult.Success -> {
                                     val fetched = devRes.data
                                     var savedCount = 0
+                                    var missingIp = 0
                                     withContext(Dispatchers.IO) {
                                         fetched.forEach { d ->
-                                            val cfg = cloudDeviceToConfig(d)
-                                            if (runCatching { client.addOrUpdateDevice(cfg) }.isSuccess) {
+                                            runCatching {
+                                                val cfg = keepUserEdits(cloudDeviceToConfig(d))
+                                                client.addOrUpdateDevice(cfg)
+                                                cfg
+                                            }.onSuccess {
                                                 savedCount++
+                                                if (it.ip == UNKNOWN_IP) missingIp++
                                             }
                                         }
                                     }
@@ -211,7 +225,8 @@ class DashboardViewModel(
                                             cloudMessage = if (fetched.isEmpty()) {
                                                 "Đăng nhập thành công nhưng không có thiết bị nào ở region \"$region\"."
                                             } else {
-                                                "Đã tự động lưu $savedCount/${fetched.size} thiết bị Xiaomi (kèm miIO token) để điều khiển LAN offline!"
+                                                "Đã tự động lưu $savedCount/${fetched.size} thiết bị Xiaomi (kèm miIO token) để điều khiển LAN offline!" +
+                                                    if (missingIp > 0) " $missingIp thiết bị chưa có IP LAN, hãy sửa để nhập." else ""
                                             },
                                         )
                                     }
@@ -266,7 +281,7 @@ class DashboardViewModel(
                 name = device.name,
                 room = "Xiaomi",
                 protocol = Protocol.XIAOMI_MIIO,
-                ip = device.ip.ifBlank { "192.168.1.1" },
+                ip = lanIpOrUnknown(device.ip),
                 miioTokenHex = device.tokenOrKey,
                 tuyaDeviceId = null,
                 tuyaLocalKey = null,
@@ -279,7 +294,7 @@ class DashboardViewModel(
                 name = device.name,
                 room = "Tuya",
                 protocol = Protocol.TUYA_LOCAL,
-                ip = device.ip.ifBlank { "192.168.1.1" },
+                ip = lanIpOrUnknown(device.ip),
                 miioTokenHex = null,
                 tuyaDeviceId = device.id,
                 tuyaLocalKey = device.tokenOrKey,
@@ -289,9 +304,37 @@ class DashboardViewModel(
         }
     }
 
+    /** Re-importing refreshes the token/key but keeps what the user has edited. Call on IO. */
+    private fun keepUserEdits(fresh: DeviceConfigInput): DeviceConfigInput {
+        val old = client.getDeviceConfig(fresh.id) ?: return fresh
+        return fresh.copy(
+            name = old.name,
+            room = old.room,
+            ip = if (old.ip == UNKNOWN_IP) fresh.ip else old.ip,
+            category = if (old.category == DeviceCategory.OTHER) fresh.category else old.category,
+            tuyaVersion = old.tuyaVersion ?: fresh.tuyaVersion,
+        )
+    }
+
     fun importCloudDevice(device: CloudDevice) {
-        addDevice(cloudDeviceToConfig(device))
-        _state.update { it.copy(cloudMessage = "Đã thêm \"${device.name}\"!") }
+        viewModelScope.launch {
+            val result = runCatching {
+                withContext(Dispatchers.IO) {
+                    val cfg = keepUserEdits(cloudDeviceToConfig(device))
+                    client.addOrUpdateDevice(cfg)
+                    cfg
+                }
+            }
+            val message = result.fold(
+                onSuccess = {
+                    if (it.ip == UNKNOWN_IP) "Đã thêm \"${it.name}\". Hãy sửa thiết bị để nhập IP LAN."
+                    else "Đã thêm \"${it.name}\"!"
+                },
+                onFailure = { "Không thêm được: ${it.message}" },
+            )
+            _state.update { it.copy(cloudMessage = message) }
+            refreshOnce()
+        }
     }
 
     fun addDevice(config: DeviceConfigInput) {

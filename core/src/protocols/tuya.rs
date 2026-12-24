@@ -146,6 +146,20 @@ impl TuyaDevice {
         }
         let mut body = &raw[16..payload_end];
 
+        // Replies sent by a device carry a 4-byte return code (0 = OK) ahead
+        // of the payload. Its upper 3 bytes are zero, which tells it apart
+        // from a version header or (for practical purposes) ciphertext.
+        if body.len() >= 4 && body[..3] == [0, 0, 0] {
+            let code = body[3];
+            body = &body[4..];
+            if code != 0 {
+                return Err(CoreError::Protocol(format!(
+                    "Tuya device returned error {code}: {}",
+                    String::from_utf8_lossy(body)
+                )));
+            }
+        }
+
         // Strip an optional "3.x\0...0" version header some firmwares echo
         // back on status frames.
         if body.len() > 15 && &body[0..3] == self.version.version_bytes().as_slice() {
@@ -225,4 +239,44 @@ pub async fn send_ir_code(device: &mut TuyaDevice, ir_base64_code: &str, probe_t
     });
     device.set_dps(dps, probe_timeout).await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn device() -> TuyaDevice {
+        let ip = "192.168.1.2".parse().unwrap();
+        TuyaDevice::new(ip, "id".into(), "0123456789abcdef".into(), TuyaVersion::V33).unwrap()
+    }
+
+    fn frame(body: &[u8]) -> Vec<u8> {
+        let mut f = Vec::new();
+        for v in [PREFIX, 1, CMD_DP_QUERY, body.len() as u32 + 8] {
+            f.extend(v.to_be_bytes());
+        }
+        f.extend(body);
+        f.extend(crc32fast::hash(&f).to_be_bytes());
+        f.extend(SUFFIX.to_be_bytes());
+        f
+    }
+
+    #[test]
+    fn parses_replies_with_and_without_return_code() {
+        let d = device();
+        let enc = d.encrypt(br#"{"dps":{"1":true}}"#);
+        let with_code = [&[0u8; 4][..], &enc].concat();
+        let with_header = [&[0u8; 4][..], b"3.3", &[0u8; 12], &enc].concat();
+        for body in [enc.clone(), with_code, with_header] {
+            assert_eq!(d.parse_frame(&frame(&body)).unwrap()["dps"]["1"], true);
+        }
+    }
+
+    #[test]
+    fn handles_bare_ack_and_device_error() {
+        let d = device();
+        assert!(d.parse_frame(&frame(&[0; 4])).unwrap().is_null());
+        let err = frame(b"\0\0\0\x01json obj data unvalid");
+        assert!(matches!(d.parse_frame(&err), Err(CoreError::Protocol(_))));
+    }
 }

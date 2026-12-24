@@ -40,6 +40,26 @@ pub fn parse_cidr(input: &str) -> Result<SubnetRange> {
     let prefix: u8 = prefix_part
         .parse()
         .map_err(|_| crate::error::CoreError::InvalidInput(format!("bad prefix: {prefix_part}")))?;
+    // Anything wider than /22 means thousands of probes; above /30 there is
+    // nothing to sweep.
+    if !(22..=30).contains(&prefix) {
+        return Err(crate::error::CoreError::InvalidInput(format!(
+            "prefix phải từ /22 đến /30, nhận /{prefix}"
+        )));
+    }
     guard::assert_local_target(std::net::IpAddr::V4(ip))?;
     Ok(SubnetRange { base: ip, prefix_len: prefix })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn limits_cidr_prefix() {
+        assert!(parse_cidr("192.168.1.0/24").is_ok());
+        for bad in ["192.168.1.0/0", "10.0.0.0/8", "192.168.1.0/32", "192.168.1.0/40"] {
+            assert!(parse_cidr(bad).is_err(), "{bad}");
+        }
+    }
 }
